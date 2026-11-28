@@ -26,13 +26,97 @@ Navegador ──HTTPS──► EC2 [ caddy :443 ──► moderniza (Apache + PH
 
 ## 0. Antes de empezar
 
+- **Todas las órdenes de este manual se ejecutan en Git Bash** (en Windows) o en una terminal de Linux/macOS, desde la carpeta raíz del repositorio. En CMD o PowerShell no funcionan `sha256sum`, `diff`, `~/` ni `< archivo`.
+- La parte A (obligatoria) se hace entera en tu Docker local: apartado **A**. Los apartados 1 a 9 son de la parte B (AWS, opcional).
 - La etiqueta `tarea-04-entrega` funciona en local y sus pruebas pasan.
 - `moderniza/composer.lock` y `moderniza/package-lock.json` están en el repositorio.
 - AWS CLI v2 instalada en tu ordenador. Las credenciales temporales del laboratorio (*AWS Details*) se copian en `~/.aws/credentials` y **caducan** al terminar la sesión del laboratorio.
 - Alternativa sin copiar claves para las órdenes `aws` de los apartados 2, 3, 5, 8 y 9: **AWS CloudShell** (icono `>_` de la consola, región `us-east-1`). Usa la sesión de la consola. El terminal de la propia página del Learner Lab puede no tener permisos para crear recursos.
 - `composer.lock` debe estar generado con el contenedor de desarrollo de Moderniza (PHP 8.3). Si se genera con un PHP más moderno, `docker build` falla en el paso `composer install`.
 
+## A. Parte A · En local (obligatoria)
+
+Todo con Docker arrancado (`docker compose up -d`) y en Git Bash. Las copias se guardan **fuera** del repositorio, en `~/copias-moderniza`.
+
+**A.1 Validación del origen** (con tus `TODO T5-1` a `T5-3` ya resueltos):
+
+```bash
+mkdir -p ~/copias-moderniza
+docker compose exec -T db mysql -uroot -pyes attendize < moderniza/deploy/aws/sql/validar-migracion.sql > ~/copias-moderniza/validacion-origen.txt
+cat ~/copias-moderniza/validacion-origen.txt
+```
+
+**A.2 Copia de seguridad** (con Attendize y Moderniza parados para que nadie escriba) y su hash:
+
+```bash
+docker compose stop web worker moderniza
+docker compose exec -T db mysqldump -uroot -pyes --single-transaction --routines --triggers \
+  --default-character-set=utf8mb4 attendize > ~/copias-moderniza/attendize-copia.sql
+(cd ~/copias-moderniza && sha256sum attendize-copia.sql > attendize-copia.sql.sha256)
+docker compose start web worker moderniza
+```
+
+**A.3 Restauración en OTRA base** del mismo MySQL (nunca sobre `attendize`). Anota la hora de inicio:
+
+```bash
+date +%T
+(cd ~/copias-moderniza && sha256sum -c attendize-copia.sql.sha256)      # la copia está íntegra
+docker compose exec -T db mysql -uroot -pyes -e "CREATE DATABASE attendize_restaurada CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL PRIVILEGES ON attendize_restaurada.* TO 'attendize'@'%'; FLUSH PRIVILEGES;"
+docker compose exec -T db mysql -uroot -pyes attendize_restaurada < ~/copias-moderniza/attendize-copia.sql
+docker compose exec -T db mysql -uroot -pyes attendize_restaurada < moderniza/deploy/aws/sql/validar-migracion.sql > ~/copias-moderniza/validacion-restaurada.txt
+diff ~/copias-moderniza/validacion-origen.txt ~/copias-moderniza/validacion-restaurada.txt && echo "Sin diferencias"
+```
+
+`attendize` es el usuario de la base de tu `.env` (`DB_USERNAME`); si usas otro, cámbialo en el `GRANT`.
+
+**A.4 Moderniza contra la base restaurada.** En `moderniza/.env` cambia `DB_DATABASE=attendize` por `DB_DATABASE=attendize_restaurada` y **recrea** el contenedor (si solo lo reinicias, sigue leyendo la configuración antigua):
+
+```bash
+docker compose up -d --force-recreate moderniza
+docker compose exec moderniza php artisan db:show      # debe indicar la base attendize_restaurada
+```
+
+Recorrido: inicia sesión, abre el programa del evento TechFest, crea una sesión de prueba (escritura) y abre el programa público y la API (lectura). Después vuelve a la base original, recrea otra vez y anota la hora de fin:
+
+```bash
+# en moderniza/.env: DB_DATABASE=attendize
+docker compose up -d --force-recreate moderniza
+docker compose exec moderniza php artisan db:show      # debe indicar la base attendize
+date +%T
+```
+
+**A.5 Vuelta atrás a la versión anterior.** Se activa ante un error crítico, pérdida de datos, fallo general de acceso o exposición de información. Con `git status` limpio:
+
+```bash
+git switch --detach tarea-04-entrega
+docker compose exec moderniza php artisan test         # y pruebas de humo en http://localhost:8000
+git switch tarea-05-migracion-aws
+docker compose exec moderniza php artisan test
+```
+
+La Tarea 5 no añade migraciones: la base sirve para las dos versiones. **No** ejecutes `migrate:rollback` ni `migrate:fresh`.
+
+**A.6 Versión candidata e imagen de producción.** Se hace **al final**, cuando todo está integrado, para que etiqueta, commit e imagen sean la misma versión:
+
+```bash
+git switch tarea-05-migracion-aws
+git pull origin tarea-05-migracion-aws
+git status                                  # debe estar limpio
+git tag tarea-05-rc1
+git push origin tarea-05-rc1
+cd moderniza
+docker build -f deploy/aws/Dockerfile -t moderniza:tarea-05-rc1 -t moderniza:$(git rev-parse --short HEAD) .
+docker image inspect moderniza:tarea-05-rc1 --format '{{.Id}}'   # anota el identificador
+cd ..
+```
+
+Borra `~/copias-moderniza` cuando lo indique el profesorado. El volcado **nunca** se sube a GitHub.
+
+---
+
 ## 1. Versión candidata e imagen en ECR (en tu ordenador)
+
+> Si ya construiste la imagen en el apartado A.6, no repitas `docker build`: empieza en `aws ecr create-repository`.
 
 ```bash
 git switch tarea-05-migracion-aws
@@ -256,10 +340,10 @@ Antes de borrar nada, guarda **fuera del laboratorio** las evidencias, la valida
 
 | Archivo | Contenido |
 |---|---|
-| `01-inventario-plan-migracion.md` | Tablas y archivos: migrar, transformar, regenerar o excluir; orden; cancelación |
-| `02-arquitectura-aws.md` | Diagrama propio, recursos, red, grupos, secretos, copias y registros |
-| `03-despliegue.md` | Versión exacta (etiqueta, commit, imagen y digest) y pasos ejecutados con su resultado |
-| `04-validacion-datos.md` | Recuentos origen/destino, huérfanos, reglas, muestra en la interfaz e incidencias |
-| `05-pruebas.md` | Humo, funciones, permisos, errores, HTTPS, puertos cerrados y regresión |
-| `06-recuperacion-vuelta-atras.md` | Instantánea, restauración en otra instancia (tiempos) y ensayo de vuelta atrás |
-| `07-operacion-retirada.md` | Arranque, parada, registros, diagnóstico y retirada de recursos |
+| `01-inventario-plan-migracion.md` | Tablas y archivos: migrar, transformar, regenerar, archivar o excluir; orden; riesgos (MySQL 5.7 local frente a MySQL 8 en RDS); cancelación |
+| `02-version-candidata.md` | Etiqueta, commit e identificador de la imagen (y, en la parte B, digest de ECR) |
+| `03-despliegue-aws.md` | Solo parte B: diagrama propio, recursos, red, grupos, secretos, pasos ejecutados y resultado |
+| `04-validacion-datos.md` | Validación de origen y destino (restauración local en A; RDS en B), hash, diferencias e incidencias |
+| `05-pruebas.md` | Humo, funciones de las Tareas 3 y 4, permisos, errores y regresión (en B, también HTTPS y puertos cerrados) |
+| `06-recuperacion-vuelta-atras.md` | Restauración en base alternativa (A) o en otra instancia RDS (B), tiempos, y ensayo de vuelta atrás |
+| `07-operacion-retirada.md` | Arranque, parada, registros, diagnóstico y, en B, retirada de recursos |

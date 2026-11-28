@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Validación de la migración (Tarea 5)
 -- Ejecutar en el ORIGEN (local) y en el DESTINO (RDS) y comparar los resultados.
--- Toda diferencia debe quedar explicada en docs/tarea-05/02-registro-migracion.md
+-- Toda diferencia debe quedar explicada en docs/tarea-05/04-validacion-datos.md
 -- =============================================================================
 
 -- 1. Recuentos por tabla ------------------------------------------------------
