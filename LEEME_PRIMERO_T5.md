@@ -17,5 +17,11 @@
    git push origin tarea-05-inicio
    ```
 
-4. Sigue el manual `moderniza/deploy/aws/README.md`, **en Git Bash** y desde la raíz del repositorio: el apartado **A** es la parte obligatoria (en local); los apartados 1 a 9, la ampliación en AWS. Tus `TODO T5-1` a `T5-3` están en `moderniza/deploy/aws/sql/validar-migracion.sql`.
-5. **Nunca** subas a GitHub `.env.production`, contraseñas ni volcados `.sql`.
+4. Guarda tu identificador (minúsculas y números) y sigue el manual `moderniza/deploy/aws/README.md`, **en Git Bash** y desde la raíz del repositorio:
+
+   ```bash
+   bash moderniza/deploy/aws/tarea5.sh inicio <alumno>
+   ```
+
+   Tus `TODO`: `T5-1` a `T5-3` en `moderniza/deploy/aws/sql/validar-migracion.sql`; `T5-4` a `T5-7` en `moderniza/deploy/aws/tarea5.sh`; `T5-8` en `moderniza/deploy/aws/remoto.sh`.
+5. **Nunca** subas a GitHub `.env.production`, credenciales, contraseñas ni volcados `.sql`.
